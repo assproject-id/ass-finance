@@ -3,7 +3,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><title>ASS FINANCE</title>
 <style>
 :root{color-scheme:light dark;--bg:#F4F7FA;--card:#fff;--ink:#071E36;--line:#dde5ee;--g:#00A884}
-@media(prefers-color-scheme:dark){:root{--bg:#071E36;--card:#0d2b4a;--ink:#f4f7fa;--line:#1d4368}}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#071E36;--card:#0d2b4a;--ink:#f4f7fa;--line:#1d4368}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#071E36;--card:#0d2b4a;--ink:#f4f7fa;--line:#1d4368}:root[data-theme=light]{color-scheme:light}
+#lock{position:fixed;inset:0;background:var(--bg);padding:80px 24px;z-index:9}h3{font-size:15px;margin:20px 0 0}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
 main{max-width:480px;margin:auto;padding:18px 16px 40px}h1{margin:0;font-size:24px}h2{font-size:16px;margin:0 0 10px}
 .box{background:var(--card);border-radius:18px;padding:16px;margin-top:12px;border:1px solid var(--line)}
@@ -12,7 +14,7 @@ input,select,button{width:100%;font:inherit;font-size:16px;padding:11px;margin-t
 button{font-weight:600}.main{background:var(--g);color:#04241d;border:0}
 .row{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:6px 0}
 .sm{width:auto;margin:0;padding:3px 9px;font-size:13px}#msg{position:sticky;top:0;font-weight:600}[hidden]{display:none!important}
-</style></head><body><main>
+</style></head><body><div id="lock" hidden><h2>Masukkan PIN</h2><input id="pinin" type="password" inputmode="numeric" placeholder="PIN"><button class="main" id="unlock">Buka</button><button id="forgotpin">Lupa PIN (keluar akun)</button><p id="lockmsg"></p></div><main>
 <h1>ASS FINANCE</h1><div>Uang Terarah, Keluarga Tenang.</div>
 <p id="msg" role="status">Memuat…</p>
 <section id="auth" hidden class="box"><h2>Masuk atau daftar</h2>
@@ -26,10 +28,23 @@ button{font-weight:600}.main{background:var(--g);color:#04241d;border:0}
 <input id="amount" inputmode="numeric" placeholder="Nominal (Rp)"><select id="acc"></select><select id="cat"></select><input id="date" type="date"><input id="note" placeholder="Catatan"><button class="main" id="save">Simpan transaksi</button></div>
 <div class="box"><h2>Rekening</h2><div id="accs"></div><input id="aname" placeholder="Nama rekening baru"><select id="akind"><option value="cash">Tunai</option><option value="bank">Bank</option><option value="ewallet">E-wallet</option></select><input id="aopen" inputmode="numeric" placeholder="Saldo awal (Rp)"><button id="addacc">Tambah rekening</button></div>
 <div class="box"><h2>Transaksi terakhir</h2><div id="list"></div></div>
+<details class="box"><summary><b>Pengaturan</b></summary>
+<h2 style="margin-top:14px">Bagikan pengeluaran</h2><input id="month" type="month" aria-label="Bulan"><button class="main" id="wa">Kirim teks ke WhatsApp</button><button id="xls">Bagikan file Excel</button><button id="pdf">Bagikan file PDF</button>
+<h3>Profil</h3><div id="me"></div><input id="pname" placeholder="Nama lengkap"><button id="saveprofile">Simpan profil</button>
+<h3>Anggota dan hak akses</h3><div id="members"></div><div id="invite"><input id="memail" type="email" placeholder="Email anggota yang sudah daftar"><select id="mrole"><option value="editor">Editor (bisa mencatat)</option><option value="viewer">Pelihat saja</option></select><button id="addmember">Tambah anggota</button></div>
+<h3>Tema</h3><select id="theme" aria-label="Tema"><option value="">Ikuti HP</option><option value="light">Terang</option><option value="dark">Gelap</option></select>
+<h3>PIN di HP ini</h3><input id="pinnew" type="password" inputmode="numeric" placeholder="4–6 angka"><button id="pinsave">Aktifkan PIN</button><button id="pinoff">Matikan PIN</button>
+<h3>Cadangan data</h3><button id="backup">Siapkan file cadangan</button>
+<h3>Riwayat aktivitas</h3><div id="log"></div>
+<h2 style="margin-top:18px">Nama keluarga</h2><input id="rename" placeholder="Nama keluarga baru"><button id="dorename">Ubah nama</button>
+<h2 style="margin-top:18px">Ganti password</h2><input id="chpass" type="password" placeholder="Minimal 8 karakter" autocomplete="new-password"><button id="dochpass">Simpan password</button></details>
 </section>
 <button id="logout" hidden>Keluar</button>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.2/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.4/jspdf.plugin.autotable.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 const $=i=>document.getElementById(i),say=t=>$('msg').textContent=t||'';
 if(!window.supabase){say('Gagal memuat. Periksa internet lalu muat ulang.');throw 0}
@@ -64,8 +79,68 @@ async function load(){
   let sure=false;b.onclick=()=>{if(!sure){sure=true;b.textContent='Yakin?';return}run(async()=>{ok(await db.from('transactions').delete().eq('id',t.id));await load()},b)};
   r.append(el('span',t.happened_on+' · '+(c?c.name:'Transfer')+(t.note?' · '+t.note:'')),el('b',(t.type==='income'?'+':'−')+rp(t.amount)),b);return r}));
  if(!tx.length)$('list').textContent='Belum ada transaksi.';
- fillCats();show('dash');say('');
+ await loadReport();await loadSettings(session.user,m[0].role);fillCats();show('dash');say('');
 }
+let report=null,reportReq=0;
+async function loadReport(){
+ const m=$('month').value||today().slice(0,7),[y,mo]=m.split('-').map(Number),next=mo===12?(y+1)+'-01':y+'-'+String(mo+1).padStart(2,'0'),req=++reportReq;report=null;
+ const rows=ok(await db.from('transactions').select().eq('family_id',fam).eq('type','expense').gte('happened_on',m+'-01').lt('happened_on',next+'-01').order('happened_on').limit(1000));
+ if(req!==reportReq)return;
+ report={m,label:new Date(y,mo-1).toLocaleDateString('id-ID',{month:'long',year:'numeric'}),total:rows.reduce((a,t)=>a+t.amount,0),
+  rows:rows.map(t=>({Tanggal:t.happened_on,Kategori:(cats.find(c=>c.id===t.category_id)||{}).name||'-',Catatan:t.note||'',Nominal:t.amount}))};
+}
+function ready(){if(!report){say('Data belum siap, coba lagi sebentar.');return false}if(!report.rows.length){say('Belum ada pengeluaran di bulan itu.');return false}return true}
+$('month').value=today().slice(0,7);$('month').onchange=()=>run(async()=>{await loadReport();say('')});
+$('wa').onclick=()=>{if(!ready())return;
+ const text='*ASS FINANCE*\nPengeluaran '+report.label+'\n'+$('famname').textContent+'\n\n'+report.rows.map(x=>x.Tanggal.slice(8)+'/'+x.Tanggal.slice(5,7)+' '+x.Kategori+(x.Catatan?' ('+x.Catatan+')':'')+': '+rp(x.Nominal)).join('\n')+'\n\n*Total: '+rp(report.total)+'*';
+ location.href='https://wa.me/?text='+encodeURIComponent(text)};
+$('xls').onclick=()=>{if(!ready())return;if(!window.XLSX)return say('Pustaka Excel belum termuat. Muat ulang halaman.');
+ const ws=XLSX.utils.json_to_sheet([...report.rows,{Tanggal:'Total',Nominal:report.total}],{header:['Tanggal','Kategori','Catatan','Nominal']}),wb=XLSX.utils.book_new();
+ ws['!cols']=[{wch:12},{wch:24},{wch:30},{wch:14}];XLSX.utils.book_append_sheet(wb,ws,'Pengeluaran');
+ const name='pengeluaran-'+report.m+'.xlsx',file=new File([XLSX.write(wb,{type:'array',bookType:'xlsx'})],name,{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+ if(navigator.canShare&&navigator.canShare({files:[file]}))navigator.share({files:[file]}).catch(e=>{if(e.name!=='AbortError')say('Gagal membagikan: '+e.message)});
+ else save(file)};
+on('dorename',async()=>{const name=$('rename').value.trim();if(!name)throw Error('Isi nama keluarga.');const d=ok(await db.from('families').update({name}).eq('id',fam).select());if(!d.length)throw Error('Hanya pemilik yang bisa mengubah nama.');$('rename').value='';await load();say('Nama diubah.')});
+on('dochpass',async()=>{if($('chpass').value.length<8)throw Error('Password minimal 8 karakter.');ok(await db.auth.updateUser({password:$('chpass').value}));$('chpass').value='';say('Password diganti.')});
+function save(file){const a=el('a');a.href=URL.createObjectURL(file);a.download=file.name;a.click()}
+function give(file){if(navigator.canShare&&navigator.canShare({files:[file]}))navigator.share({files:[file]}).catch(e=>{if(e.name!=='AbortError')say('Gagal membagikan: '+e.message)});else save(file)}
+$('pdf').onclick=()=>{if(!ready())return;if(!window.jspdf)return say('Pustaka PDF belum termuat. Muat ulang halaman.');
+ const d=new jspdf.jsPDF();d.text('ASS FINANCE - Pengeluaran '+report.label,14,16);d.text($('famname').textContent,14,24);
+ d.autoTable({startY:30,head:[['Tanggal','Kategori','Catatan','Nominal']],body:report.rows.map(x=>[x.Tanggal,x.Kategori,x.Catatan,rp(x.Nominal)]),foot:[['Total','','',rp(report.total)]],showFoot:'lastPage'});
+ give(new File([d.output('blob')],'pengeluaran-'+report.m+'.pdf',{type:'application/pdf'}))};
+async function loadSettings(user,role){
+ $('me').textContent=user.email+' ('+({owner:'Pemilik',editor:'Editor',viewer:'Pelihat'})[role]+')';
+ const pr=await db.from('profiles').select('full_name').eq('id',user.id);$('pname').value=pr.data?.[0]?.full_name||'';
+ $('invite').hidden=role!=='owner';
+ const mem=await db.rpc('list_members',{f:fam}),log=await db.from('activity').select().eq('family_id',fam).order('id',{ascending:false}).limit(20);
+ if(mem.error||log.error){$('members').textContent=$('log').textContent='Jalankan dulu file tambahan-pengaturan.sql di Supabase.';return}
+ $('members').replaceChildren(...mem.data.map(x=>{const row=el('div');row.className='row';row.append(el('span',x.email));
+  if(role!=='owner'||x.role==='owner'){row.append(el('b',x.role==='owner'?'Pemilik':x.role==='editor'?'Editor':'Pelihat'));return row}
+  const sel=el('select'),del=el('button','Keluarkan');sel.className=del.className='sm';sel.add(new Option('Editor','editor'));sel.add(new Option('Pelihat','viewer'));sel.value=x.role;
+  sel.onchange=()=>run(async()=>{ok(await db.from('members').update({role:sel.value}).eq('family_id',fam).eq('user_id',x.user_id));await load()});
+  let sure=false;del.onclick=()=>{if(!sure){sure=true;del.textContent='Yakin?';return}run(async()=>{ok(await db.from('members').delete().eq('family_id',fam).eq('user_id',x.user_id));await load()},del)};
+  row.append(sel,del);return row}));
+ $('log').replaceChildren(...log.data.map(a=>{const who=mem.data.find(x=>x.user_id===a.user_id);return el('p',new Date(a.created_at).toLocaleString('id-ID')+': '+(who?who.email:'mantan anggota')+' '+a.action+' transaksi '+rp(a.amount))}));
+ if(!log.data.length)$('log').textContent='Belum ada aktivitas.';
+}
+on('saveprofile',async()=>{const {data:{user}}=await db.auth.getUser();ok(await db.from('profiles').upsert({id:user.id,full_name:$('pname').value.trim()}));say('Profil tersimpan.')});
+on('addmember',async()=>{ok(await db.rpc('add_member',{f:fam,member_email:$('memail').value,member_role:$('mrole').value}));$('memail').value='';await load();say('Anggota ditambahkan.')});
+let backupFile=null;
+$('backup').onclick=()=>{if(backupFile){give(backupFile);backupFile=null;$('backup').textContent='Siapkan file cadangan';return}
+ run(async()=>{const out={dibuat:new Date().toISOString()};
+  for(const t of ['accounts','categories','transactions','budgets','bills','goals','goal_deposits','debts','debt_payments']){out[t]=[];
+   for(let i=0;;i+=1000){const rows=ok(await db.from(t).select().eq('family_id',fam).range(i,i+999));out[t].push(...rows);if(rows.length<1000)break}}
+  backupFile=new File([JSON.stringify(out)],'cadangan-ass-finance-'+today()+'.json',{type:'application/json'});$('backup').textContent='Simpan file cadangan';say('Cadangan siap, ketuk sekali lagi.')},$('backup'))};
+const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}}};
+const theme=v=>v?document.documentElement.dataset.theme=v:delete document.documentElement.dataset.theme;
+$('theme').value=store.get('ass-theme')||'';theme($('theme').value);$('theme').onchange=()=>{store.set('ass-theme',$('theme').value||null);theme($('theme').value)};
+const hash=async p=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('assfinance:'+p)))).map(b=>b.toString(16).padStart(2,'0')).join('');
+const lock=()=>{if(store.get('ass-pin')){$('pinin').value='';$('lock').hidden=false}};lock();
+$('unlock').onclick=async()=>{if(await hash($('pinin').value)===store.get('ass-pin')){$('lock').hidden=true;$('lockmsg').textContent=''}else $('lockmsg').textContent='PIN salah.'};
+$('forgotpin').onclick=async()=>{await db.auth.signOut();store.set('ass-pin',null);location.reload()};
+let away=0;document.addEventListener('visibilitychange',()=>{if(document.hidden)away=Date.now();else if(away&&Date.now()-away>60000)lock()});
+on('pinsave',async()=>{const p=$('pinnew').value;if(!/^\d{4,6}$/.test(p))throw Error('PIN harus 4–6 angka.');store.set('ass-pin',await hash(p));$('pinnew').value='';say('PIN aktif di HP ini.')});
+on('pinoff',async()=>{store.set('ass-pin',null);say('PIN dimatikan.')});
 function fillCats(){$('cat').replaceChildren(...cats.filter(c=>c.type===$('type').value).map(c=>new Option(c.name,c.id)))}
 $('type').onchange=fillCats;$('date').value=today();
 const creds=()=>({email:$('email').value.trim(),password:$('pass').value}),here=location.origin+location.pathname;
@@ -73,7 +148,7 @@ on('login',async()=>{ok(await db.auth.signInWithPassword(creds()));await load()}
 on('signup',async()=>{const c=creds();if(c.password.length<8)throw Error('Password minimal 8 karakter.');const d=ok(await db.auth.signUp({...c,options:{emailRedirectTo:here}}));if(d.session)await load();else say('Cek email Anda untuk konfirmasi, lalu masuk.')});
 on('forgot',async()=>{if(!creds().email)throw Error('Isi email dulu.');ok(await db.auth.resetPasswordForEmail(creds().email,{redirectTo:here}));say('Tautan reset dikirim ke email.')});
 on('setpass',async()=>{if($('newpass').value.length<8)throw Error('Password minimal 8 karakter.');ok(await db.auth.updateUser({password:$('newpass').value}));recovering=false;await load()});
-on('logout',async()=>{ok(await db.auth.signOut());location.reload()});
+on('logout',async()=>{ok(await db.auth.signOut());store.set('ass-pin',null);location.reload()});
 on('mkfam',async()=>{const n=$('fname').value.trim();if(!n)throw Error('Isi nama keluarga.');ok(await db.rpc('create_family',{family_name:n}));await load()});
 on('save',async()=>{const amount=num($('amount').value);if(!amount)throw Error('Isi nominal.');
  const row={family_id:fam,type:$('type').value,amount,account_id:$('acc').value,category_id:$('cat').value,happened_on:$('date').value||today(),note:$('note').value.trim()||null};if(ref)row.client_ref=ref;
